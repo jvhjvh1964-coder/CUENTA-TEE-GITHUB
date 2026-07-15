@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Cuenta T - Caja</title>
+
+<style>
+body{font-family: Arial; text-align:center; background:#f5f5f5;}
+h1{margin-bottom:5px;}
+#topBar{margin:10px; font-size:18px; font-weight:bold;}
+#board{display:flex; justify-content:space-around; margin-top:20px;}
+.zona{width:40%; min-height:250px; border:3px solid #333; border-radius:10px; padding:10px; background:white;}
+.titulo{font-size:22px; font-weight:bold; margin-bottom:10px;}
+.dropzone{min-height:200px; border:2px dashed #aaa; padding:10px;}
+.pieza{padding:15px; margin:8px; font-size:24px; font-weight:bold; border-radius:8px; cursor:grab; transition:0.3s;}
+.error{outline:4px solid red; transform:scale(1.05);} 
+.devuelta{outline:4px solid orange;}
+.debe{background:#ffe066; color:black;}
+.haber{background:#4dabf7; color:white;}
+#piezas{margin-top:20px; display:flex; flex-wrap:wrap; justify-content:center;}
+#saldo{margin-top:20px; font-size:28px; font-weight:bold;}
+.total{margin-top:10px; font-size:18px; font-weight:bold;}
+#popup{position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); padding:20px 40px; font-size:28px; font-weight:bold; border-radius:10px; display:none; color:white; z-index:1000;}
+#footer{margin-top:40px; border-top:1px solid #999; font-size:12px; padding:10px;}
+button{padding:10px 20px; font-size:16px; margin:10px; cursor:pointer;}
+</style>
+</head>
+
+<body>
+
+<h1>CUENTA T - CAJA</h1>
+
+<select id="rango" style="border-radius:10px; font-size:24px;">
+<option value="1">$1.000 - $9.999</option>
+<option value="2">$10.000 - $19.999</option>
+<option value="3">$20.000 - $99.999</option>
+<option value="4">$100.000 - $999.999</option>
+</select>
+
+<button onclick="iniciarJuego()" style="border-radius:10px; font-size:18px; background: blue; color: white;">INICIAR</button>
+
+<div id="topBar">
+⏱ Tiempo: <span id="tiempo">60</span> |
+✔️ Correctas: <span id="ok">0</span> |
+❌ Errores: <span id="bad">0</span>
+</div>
+
+<div id="board">
+<div class="zona">
+<div class="titulo" style="background:#ffe066; text-align:left;">DEBE (cargos)</div>
+<div id="debe" class="dropzone"></div>
+<div class="total">Total Débito: $<span id="totalDebe">0</span></div>
+</div>
+
+<div class="zona">
+<div class="titulo" style="background:#4dabf7; color:white; text-align:right;">HABER (abonos)</div>
+<div id="haber" class="dropzone"></div>
+<div class="total">Total Crédito: $<span id="totalHaber">0</span></div>
+</div>
+</div>
+
+<div id="piezas"></div>
+
+<div id="saldo">SALDO: $0</div>
+
+<div id="popup"></div>
+
+<div id="footer">Derechos de autor || Prof. JOSÉ VEGA HERRERA (2026)</div>
+
+<script>
+let correctas=0, errores=0, tiempo=60;
+let juegoActivo=false, intervalo, draggedEl=null;
+
+const piezasDiv=document.getElementById("piezas");
+
+function formatear(n){return n.toLocaleString("es-CL");}
+
+function generarNumero(r){
+if(r==1) return Math.floor(Math.random()*9000)+1000;
+if(r==2) return Math.floor(Math.random()*10000)+10000;
+if(r==3) return Math.floor(Math.random()*80000)+20000;
+if(r==4) return Math.floor(Math.random()*900000)+100000;
+}
+
+function crearPiezas(){
+    piezasDiv.innerHTML="";
+    document.getElementById("debe").innerHTML="";
+    document.getElementById("haber").innerHTML="";
+
+    let rango=document.getElementById("rango").value;
+    let cantDebe=Math.floor(Math.random()*3)+6;
+    let cantHaber=Math.floor(Math.random()*3)+4;
+
+    let piezas=[];
+    let sumaDebe=0;
+
+    for(let i=0;i<cantDebe;i++){
+        let val=generarNumero(rango);
+        sumaDebe+=val;
+        piezas.push({valor:val,tipo:"debe"});
+    }
+
+    let sumaHaber=0;
+
+    for(let i=0;i<cantHaber;i++){
+        let val;
+        do{
+            val=generarNumero(rango);
+        }while(sumaHaber + val >= sumaDebe);
+
+        sumaHaber+=val;
+        piezas.push({valor:val,tipo:"haber"});
+    }
+
+    for(let i=piezas.length-1;i>0;i--){
+        let j=Math.floor(Math.random()*(i+1));
+        [piezas[i],piezas[j]]=[piezas[j],piezas[i]];
+    }
+
+    piezas.forEach(p=>crearPieza(p.valor,p.tipo));
+}
+
+function crearPieza(valor,tipo){
+let div=document.createElement("div");
+div.className="pieza "+tipo;
+div.textContent="$"+formatear(valor);
+div.draggable=true;
+div.dataset.tipo=tipo;
+div.dataset.valor=valor;
+
+div.addEventListener("dragstart",()=>draggedEl=div);
+
+piezasDiv.appendChild(div);
+}
+
+function permitirDrop(e){e.preventDefault();}
+
+function marcarError(el){
+    if(!el) return;
+    el.classList.add("error");
+    setTimeout(()=>{ if(el) el.classList.remove("error"); },800);
+}
+
+function drop(e,zona){
+    e.preventDefault();
+    if(!juegoActivo||!draggedEl) return;
+
+    let tipo=draggedEl.dataset.tipo;
+    let valor=parseInt(draggedEl.dataset.valor);
+    let contenedor=document.getElementById(zona);
+
+    let piezasZona=contenedor.querySelectorAll(".pieza");
+    let ultimoValor=piezasZona.length>0 ? parseInt(piezasZona[piezasZona.length-1].dataset.valor) : null;
+
+    if(tipo!==zona){
+        errores++;
+        mostrarPopup("❌ Zona incorrecta","red");
+        marcarError(draggedEl);
+        actualizar();
+        return;
+    }
+
+    if(ultimoValor!==null && valor<ultimoValor){
+        errores++;
+        mostrarPopup("❌ Debe ser mayor que "+formatear(ultimoValor),"red");
+        marcarError(draggedEl);
+        actualizar();
+        return;
+    }
+
+    correctas++;
+    mostrarPopup("✔ Correcto","green");
+
+    contenedor.appendChild(draggedEl);
+    draggedEl=null;
+
+    actualizar();
+}
+
+document.getElementById("debe").addEventListener("dragover",permitirDrop);
+document.getElementById("haber").addEventListener("dragover",permitirDrop);
+
+document.getElementById("debe").addEventListener("drop",e=>drop(e,"debe"));
+document.getElementById("haber").addEventListener("drop",e=>drop(e,"haber"));
+
+piezasDiv.addEventListener("dragover", permitirDrop);
+piezasDiv.addEventListener("drop", e=>{
+    e.preventDefault();
+    if(!draggedEl) return;
+
+    let el = draggedEl;
+
+    if(correctas>0) correctas--;
+    errores++;
+
+    el.classList.add("devuelta");
+    setTimeout(()=>{ if(el) el.classList.remove("devuelta"); },800);
+
+    piezasDiv.appendChild(el);
+    draggedEl = null;
+
+    mostrarPopup("↩ Devuelto (-1 punto)","orange");
+
+    actualizar();
+});
+
+function actualizar(){
+document.getElementById("ok").textContent=correctas;
+document.getElementById("bad").textContent=errores;
+
+let totalDebe=sumar("debe");
+let totalHaber=sumar("haber");
+
+document.getElementById("totalDebe").textContent=formatear(totalDebe);
+document.getElementById("totalHaber").textContent=formatear(totalHaber);
+
+let saldo=totalDebe-totalHaber;
+if(saldo<0) saldo=0;
+
+document.getElementById("saldo").textContent="SALDO: $"+formatear(saldo);
+
+if(document.querySelectorAll("#piezas .pieza").length===0){
+terminarJuego();
+}
+}
+
+function sumar(tipo){
+let suma=0;
+document.querySelectorAll("#"+tipo+" .pieza").forEach(p=>suma+=parseInt(p.dataset.valor));
+return suma;
+}
+
+function mostrarPopup(texto,color){
+let p=document.getElementById("popup");
+p.textContent=texto;
+p.style.background=color;
+p.style.display="block";
+setTimeout(()=>p.style.display="none",1500);
+}
+
+function temporizador(){
+clearInterval(intervalo);
+intervalo=setInterval(()=>{
+if(!juegoActivo) return;
+
+tiempo--;
+document.getElementById("tiempo").textContent=tiempo;
+
+if(tiempo<=0){
+terminarJuego();
+clearInterval(intervalo);
+}
+},1000);
+}
+
+function terminarJuego(){
+juegoActivo=false;
+mostrarPopup("⛔ Fin del juego","black");
+}
+
+function autoColocarMinimos(){
+    let piezas = Array.from(document.querySelectorAll("#piezas .pieza"));
+
+    let debe = piezas.filter(p=>p.dataset.tipo==="debe");
+    let haber = piezas.filter(p=>p.dataset.tipo==="haber");
+
+    if(debe.length>0){
+        let minDebe = debe.reduce((a,b)=> parseInt(a.dataset.valor)<parseInt(b.dataset.valor)?a:b);
+        document.getElementById("debe").appendChild(minDebe);
+        correctas++;
+    }
+
+    if(haber.length>0){
+        let minHaber = haber.reduce((a,b)=> parseInt(a.dataset.valor)<parseInt(b.dataset.valor)?a:b);
+        document.getElementById("haber").appendChild(minHaber);
+        correctas++;
+    }
+}
+
+function iniciarJuego(){
+    correctas=0; errores=0; tiempo=60; juegoActivo=true;
+    document.getElementById("tiempo").textContent=tiempo;
+
+    crearPiezas();
+    autoColocarMinimos();
+
+    actualizar();
+    temporizador();
+}
+
+</script>
+
+</body>
+</html>
